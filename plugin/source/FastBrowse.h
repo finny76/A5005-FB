@@ -16,7 +16,7 @@ public:
         addAndMakeVisible(search); addAndMakeVisible(bank); addAndMakeVisible(patch);
         search.setTextToShowWhenEmpty("Search saved patches", juce::Colours::grey);
         search.onTextChange = [this]{ rebuild(); };
-        bank.onChange = [this]{ rebuildPatches(); if (!visible.empty()) load(0); };
+        bank.onChange = [this]{ rebuildPatches(); if (!visible.isempty()) load(0); };
         patch.onChange = [this]{ if (patch.getSelectedId() > 0) load(patch.getSelectedId()-1); };
         prev.onClick = [this]{ step(-1); }; next.onClick = [this]{ step(1); };
         up.onClick = [this]{ bankStep(-1); }; down.onClick = [this]{ bankStep(1); };
