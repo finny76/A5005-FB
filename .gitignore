@@ -1,0 +1,29 @@
+# Yamaha's firmware and dumps never go into this repository
+*.pgm
+*.bin
+*.rom
+*.eep
+*.syx
+# nor anyone's samples, disks or zips (floppy / hard-disk / CD images, INTERNAL and its backups)
+*.hds
+*.img
+*.ima
+*.iso
+*.cue
+*.ccd
+*.sub
+*.wav
+*.aif
+*.aiff
+*.zip
+*.lock
+# build output: web/build_wasm.sh makes aseries.wasm, scripts/package_plugins.sh makes out/
+build*/
+out/
+*.wasm
+# editors and systems
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

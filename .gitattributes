@@ -1,0 +1,6 @@
+# Line endings: LF in the repository and in checkouts (the scripts run in bash, also from WSL)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.svg text
+*.ttf binary

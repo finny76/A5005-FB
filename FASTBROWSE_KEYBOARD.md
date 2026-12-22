@@ -1,0 +1,2 @@
+# v0.2 keyboard prototype
+Adds a 37-note JUCE keyboard below the original panel, octave buttons, MIDI channel and velocity. Mouse and JUCE computer-key mappings feed the processor's incoming MIDI buffer. The host must process audio; click the keyboard to focus it for typing keys. No sustain or auto-audition yet. Build and Ableton testing remain outstanding. Test mouse notes, chords, note release, octave/channel changes, editor close, host MIDI and patch changes. Existing v0.1 library limitations remain.

@@ -1,0 +1,188 @@
+# The plug-ins for Windows, macOS and Linux in one run, as RS7007's (README_Technical.md, "Play it in a DAW"):
+#   (each zip also holds A-Series FX: the same plug-in as an audio effect, built again with -DASERIES_EFFECT=ON)
+#   Windows (x64):  A-Series.vst3, A-Series.clap                clang + MinGW-w64 cross-build on Ubuntu 24.04
+#   macOS (11+):    A-Series.component, .vst3, .clap           universal (Apple silicon + Intel), Xcode, signed ad hoc
+#   Linux (x86-64): A-Series.vst3, A-Series.clap                clang on Ubuntu 24.04 (needs glibc 2.38)
+# Each is packed with its licences, README.txt and SOURCE.txt (scripts/package_plugins.sh, plugin/dist/) and kept as the run's
+# artifact A-Series-<platform>.  Start it from the Actions tab ("Plug-ins", Run workflow: tick the platforms), or push a tag v*:
+# then all three are built and the zips are attached to that tag's release (made and published if the tag has none yet;
+# a draft instead when a platform failed).  The tag's number (v0.7.5 -> 0.7.5) becomes the plug-in's version and the zips' names.
+# No firmware is needed or used: the plug-ins are built and checked without it.
+name: Plug-ins
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows: { description: "Windows (VST3, CLAP)", type: boolean, default: true }
+      macos:   { description: "macOS (AU, VST3, CLAP)", type: boolean, default: true }
+      linux:   { description: "Linux (VST3, CLAP)", type: boolean, default: true }
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version from the tag     # the plug-in and the zips take ASERIES_VERSION from plugin/CMakeLists.txt
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          sed -i.bak "s/^set(ASERIES_VERSION [0-9.]*)/set(ASERIES_VERSION ${GITHUB_REF_NAME#v})/" plugin/CMakeLists.txt   # (-i.bak: BSD sed on macOS needs a suffix)
+          rm -f plugin/CMakeLists.txt.bak
+          grep '^set(ASERIES_VERSION' plugin/CMakeLists.txt
+      # JUCE's helper tool juceaide is built for this Linux machine first (at configure time), with juce_gui_basics and
+      # juce_graphics: that needs the X11 and font headers even though the plug-ins are for Windows
+      - name: Install clang, lld, MinGW-w64 (and the Linux headers for juceaide)
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld llvm mingw-w64
+          libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev
+      - name: Configure (JUCE 7.0.12 and clap-juce-extensions are fetched)
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON
+          -DCMAKE_TOOLCHAIN_FILE=cmake/clang-mingw-w64-x86_64.cmake
+      - name: Build                    # JUCE's big files take about 1.5 GB of memory each to compile
+        run: cmake --build build -j4 --target ASeries_VST3 ASeries_CLAP
+      - name: Configure and build A-Series FX (the same plug-in as an audio effect, for hosts that route audio only to effects)
+        run: |
+          cmake -S . -B build-fx -G Ninja -DCMAKE_BUILD_TYPE=Release -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON -DASERIES_EFFECT=ON \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/clang-mingw-w64-x86_64.cmake
+          cmake --build build-fx -j4 --target ASeries_VST3 ASeries_CLAP
+      - name: Package
+        run: bash scripts/package_plugins.sh Windows-x64 build out build-fx
+      - uses: actions/upload-artifact@v4
+        with: { name: A-Series-Windows-x64, path: "out/*.zip" }
+
+  macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos
+    runs-on: macos-15
+    env:
+      # also for JUCE's helper tool juceaide, which is built at configure time in a CMake run of its own: without it, it is
+      # built for the runner's macOS 15, where JUCE 7's CGWindowListCreateImage call no longer compiles
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          sed -i.bak "s/^set(ASERIES_VERSION [0-9.]*)/set(ASERIES_VERSION ${GITHUB_REF_NAME#v})/" plugin/CMakeLists.txt
+          rm -f plugin/CMakeLists.txt.bak
+          grep '^set(ASERIES_VERSION' plugin/CMakeLists.txt
+      - name: Tools
+        run: xcodebuild -version; cmake --version
+      - name: Configure (JUCE 7.0.12 and clap-juce-extensions are fetched)
+        run: >
+          cmake -S . -B build -G Xcode -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Build
+        run: cmake --build build --config Release --target ASeries_AU ASeries_VST3 ASeries_CLAP -- -quiet
+      - name: Configure and build A-Series FX (the same plug-in as an audio effect, for hosts that route audio only to effects)
+        run: |
+          cmake -S . -B build-fx -G Xcode -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON -DASERIES_EFFECT=ON \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build-fx --config Release --target ASeries_AU ASeries_VST3 ASeries_CLAP -- -quiet
+      - name: Sign (ad hoc) and check
+        run: |
+          A=build/plugin/ASeries_artefacts/Release
+          for b in "$A/AU/A-Series.component" "$A/VST3/A-Series.vst3" "$A/CLAP/A-Series.clap"; do
+            codesign --force --deep --sign - "$b"
+            lipo -info "$b/Contents/MacOS/A-Series"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$A/AU/A-Series.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -v aumu A5k5 A5k5
+          F=build-fx/plugin/ASeries_artefacts/Release
+          for b in "$F/AU/A-Series FX.component" "$F/VST3/A-Series FX.vst3" "$F/CLAP/A-Series FX.clap"; do
+            codesign --force --deep --sign - "$b"
+            lipo -info "$b/Contents/MacOS/A-Series FX"
+          done
+      - name: Check A-Series FX (AU)     # a warning, not a failure: what it prints says why, if the component is not found
+        continue-on-error: true
+        run: |
+          F=build-fx/plugin/ASeries_artefacts/Release
+          plutil -p "$F/AU/A-Series FX.component/Contents/Info.plist" | grep -A12 -i "AudioComponents" || true
+          cp -R "$F/AU/A-Series FX.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          for i in $(seq 1 30); do                       # (the registrar takes a while to see a second component)
+            auval -a 2>/dev/null | grep -q "A5k5 A5k6" && break
+            sleep 2
+          done
+          echo "---- auval -a"; auval -a 2>&1 | grep -i "A5k\|A-Series" || echo "(no A-Series component listed)"
+          auval -v aumf A5k5 A5k6
+      - name: Package
+        run: bash scripts/package_plugins.sh macOS build out build-fx
+      - uses: actions/upload-artifact@v4
+        with: { name: A-Series-macOS, path: "out/*.zip" }
+
+  linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.linux
+    runs-on: ubuntu-24.04
+    # JUCE links with link-time optimisation: clang's LTO objects need LLVM's archiver and linker (with binutils' ar and ld the
+    # JUCE library's symbols are not found: "undefined reference to juce::String::~String()")
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          sed -i.bak "s/^set(ASERIES_VERSION [0-9.]*)/set(ASERIES_VERSION ${GITHUB_REF_NAME#v})/" plugin/CMakeLists.txt
+          rm -f plugin/CMakeLists.txt.bak
+          grep '^set(ASERIES_VERSION' plugin/CMakeLists.txt
+      - name: Install clang, LLVM's linker tools and the libraries
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang llvm lld
+          libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev
+          libfontconfig1-dev
+      - name: Configure (JUCE 7.0.12 and clap-juce-extensions are fetched)
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_AR=/usr/bin/llvm-ar -DCMAKE_RANLIB=/usr/bin/llvm-ranlib
+          -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld
+          -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+      - name: Build
+        run: cmake --build build -j4 --target ASeries_VST3 ASeries_CLAP
+      - name: Configure and build A-Series FX (the same plug-in as an audio effect, for hosts that route audio only to effects)
+        run: |
+          cmake -S . -B build-fx -G Ninja -DCMAKE_BUILD_TYPE=Release -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON -DASERIES_EFFECT=ON \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_AR=/usr/bin/llvm-ar -DCMAKE_RANLIB=/usr/bin/llvm-ranlib \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+          cmake --build build-fx -j4 --target ASeries_VST3 ASeries_CLAP
+      - name: Package
+        run: bash scripts/package_plugins.sh Linux-x64 build out build-fx
+      - uses: actions/upload-artifact@v4
+        with: { name: A-Series-Linux-x64, path: "out/*.zip" }
+
+  release:
+    # for a tag: attach every zip that was built to the tag's release
+    needs: [windows, macos, linux]
+    if: startsWith(github.ref, 'refs/tags/') && !cancelled()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "A-Series-*", path: zips, merge-multiple: true }
+      - name: Attach to the release
+        env:
+          ALL_BUILT: ${{ needs.windows.result == 'success' && needs.macos.result == 'success' && needs.linux.result == 'success' }}
+        run: |
+          ls -la zips
+          v=${GITHUB_REF_NAME#v}
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME exists: the zips go onto it"
+          else
+            # none yet: published when all three platforms were built, else a draft to check first
+            cat > notes.md <<NOTES
+          A-Series $v: the A4000 / A5000 sampler emulator as a plug-in for Windows (VST3, CLAP), macOS (AU, VST3, CLAP) and Linux (VST3, CLAP).
+
+          It needs the A4000 or A5000 firmware (not included). Free software under the GNU GPLv3: the source is this repository.
+          NOTES
+            draft=--draft; [ "$ALL_BUILT" = true ] && draft=
+            gh release create "$GITHUB_REF_NAME" $draft --verify-tag --title "A-Series $v" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" zips/*.zip --clobber

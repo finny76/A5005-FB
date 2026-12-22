@@ -1,0 +1,15 @@
+name: FastBrowse Windows prototype
+on: workflow_dispatch
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld llvm mingw-w64 libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DASERIES_PLUGIN=ON -DASERIES_CLAP=OFF -DCMAKE_TOOLCHAIN_FILE=cmake/clang-mingw-w64-x86_64.cmake
+      - run: cmake --build build -j2 --target ASeries_VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FastBrowse-Windows-prototype
+          path: build/plugin/ASeries_artefacts/Release/VST3/
+          if-no-files-found: error

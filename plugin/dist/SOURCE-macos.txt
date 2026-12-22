@@ -1,0 +1,20 @@
+Source code for these binaries
+==============================
+
+A-Series.component, A-Series.vst3 and A-Series.clap (macOS, universal) @VERSION@ are built by the repository's "Plug-ins" workflow from @REF@ of:
+
+  @PROJECT@
+
+Build them with:
+
+  cmake -S . -B build-mac -G Xcode -DASERIES_PLUGIN=ON -DASERIES_CLAP=ON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+  cmake --build build-mac --config Release --target ASeries_AU ASeries_VST3 ASeries_CLAP
+
+with Xcode on macOS 15, for macOS 11 and newer.
+
+with JUCE 7.0.12 (https://github.com/juce-framework/JUCE/tree/7.0.12) and clap-juce-extensions commit
+7adee3a1bd4684d4caa5601100e364abccff4b4d (https://github.com/free-audio/clap-juce-extensions, with its CLAP 1.2.7 and
+clap-helpers submodules), both fetched by the build.  See plugin/CMakeLists.txt and README_Technical.md.
+
+A-Series is licensed under the GNU GPLv3, and these binaries also link JUCE (and the VST3 one the Steinberg VST3 SDK)
+under the GPLv3: you may copy, change and pass them on under the terms of the GPLv3 (licenses/GPL-3.0.txt).
